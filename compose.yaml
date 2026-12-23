@@ -1,0 +1,122 @@
+# Run `sh scripts/setup.sh` once first; it writes the .env read here.
+name: shipnook
+
+x-part: &part
+  image: ${DEPLOY_SERVER_IMAGE:-shipnook:local}
+  build: .
+  restart: unless-stopped
+  init: true
+  read_only: true
+  cap_drop: [ALL]
+  security_opt: ["no-new-privileges:true"]
+  logging:
+    driver: json-file
+    options: { max-size: 10m, max-file: "3" }
+
+x-shared: &shared
+  LOG_LEVEL:
+  DEPLOY_IMAGES:
+  DEPLOY_SERVICES:
+  DEPLOY_MAX_RUNNING:
+  DEPLOY_MAX_BUILDS:
+  DEPLOY_BUILD_SECONDS:
+  DEPLOY_MAX_FILES_MB:
+  DEPLOY_MAX_FILES:
+
+services:
+  # The API and the deployed sites. Holds the keys; reaches neither Docker nor a program but through the two below.
+  server:
+    <<: *part
+    environment:
+      <<: *shared
+      DEPLOY_API_KEYS: ${DEPLOY_API_KEYS:-default=${DEPLOY_API_KEY:?run sh scripts/setup.sh first}}
+      DEPLOY_ENCRYPTION_KEY: ${DEPLOY_ENCRYPTION_KEY:?run sh scripts/setup.sh first}
+      DEPLOY_BASE_URL: ${DEPLOY_BASE_URL:-http://localhost:${DEPLOY_WEB_PORT:-3931}}
+      DEPLOY_KEEP:
+      DEPLOY_IDLE_SECONDS:
+      DEPLOY_START_SECONDS:
+      DEPLOY_MAX_UPLOAD_MB:
+    ports:
+      - "127.0.0.1:${DEPLOY_API_PORT:-3930}:3930"
+      - "127.0.0.1:${DEPLOY_WEB_PORT:-3931}:3931"
+    volumes:
+      - data:/data
+      - driver-socket:/run/driver
+      - gate-socket:/run/gate
+    depends_on:
+      driver:
+        condition: service_healthy
+      gate:
+        condition: service_healthy
+    healthcheck: &health
+      test: ["CMD", "node", "server/src/health.ts", "server"]
+      interval: 5s
+      timeout: 5s
+      start_period: 30s
+      start_interval: 1s
+      retries: 6
+
+  # The one part with the Docker socket, which is root on this host. It has no network.
+  driver:
+    <<: *part
+    command: ["node", "server/src/driver/main.ts"]
+    user: "0:0"
+    network_mode: none
+    environment:
+      <<: *shared
+      DEPLOY_INSTALL: ${DEPLOY_INSTALL:-default}
+      DEPLOY_ISOLATION: ${DEPLOY_ISOLATION:-gvisor}
+      DEPLOY_GVISOR_RUNTIME:
+      DEPLOY_NETWORK_POOL:
+      DEPLOY_APP_CPUS:
+      DEPLOY_APP_MEMORY_MB:
+      DEPLOY_APP_TEMP_MB:
+      DEPLOY_APP_PROCESSES:
+      DEPLOY_BUILD_CPUS:
+      DEPLOY_BUILD_MEMORY_MB:
+      DEPLOY_BUILD_DISK_MB:
+      DEPLOY_BUILD_PROCESSES:
+    volumes:
+      - ${DOCKER_SOCKET:-/var/run/docker.sock}:/var/run/docker.sock
+      - driver-socket:/run/driver
+    depends_on:
+      gate:
+        condition: service_healthy
+    healthcheck:
+      <<: *health
+      test: ["CMD", "node", "server/src/health.ts", "driver"]
+
+  # The one part on the networks of builds and programs: their way out, and the way in to a program.
+  gate:
+    <<: *part
+    command: ["node", "server/src/gate/main.ts"]
+    environment:
+      <<: *shared
+      DEPLOY_DENIED_ADDRESSES:
+      # Threads that look up names, so slow ones hold back nobody else.
+      UV_THREADPOOL_SIZE: 128
+    # It is on every one of those networks and must not pass packets between them.
+    sysctls:
+      net.ipv4.ip_forward: 0
+      # A service can be on a low port, and the gate has no capabilities.
+      net.ipv4.ip_unprivileged_port_start: 0
+    # Lets DEPLOY_SERVICES name a service on this host.
+    extra_hosts: ["host.docker.internal:host-gateway"]
+    labels:
+      shipnook.role: gate
+      shipnook.install: ${DEPLOY_INSTALL:-default}
+    networks: [outbound]
+    volumes:
+      - gate-socket:/run/gate
+    healthcheck:
+      <<: *health
+      test: ["CMD", "node", "server/src/health.ts", "gate"]
+
+networks:
+  default:
+  outbound:
+
+volumes:
+  data:
+  driver-socket:
+  gate-socket:

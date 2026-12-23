@@ -1,0 +1,8 @@
+{
+  "name": "greeter",
+  "type": "module",
+  "private": true,
+  "dependencies": {
+    "pino": "10.4.0"
+  }
+}

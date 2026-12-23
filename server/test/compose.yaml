@@ -1,0 +1,13 @@
+# Added to the quickstart's stack for the tests: a private service that programs may reach only when they ask.
+services:
+  private-service:
+    image: ${DEPLOY_SERVER_IMAGE:-shipnook:local}
+    command:
+      - node
+      - -e
+      - require("net").createServer((socket) => socket.end("private answer")).listen(3935)
+    init: true
+    read_only: true
+    cap_drop: [ALL]
+    security_opt: ["no-new-privileges:true"]
+    networks: [outbound]

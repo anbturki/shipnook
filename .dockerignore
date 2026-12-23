@@ -1,0 +1,10 @@
+*
+!package.json
+!bun.lock
+!LICENSE
+!NOTICE
+!client/package.json
+!client/src
+!server/package.json
+!server/src
+!THIRD_PARTY_LICENSES

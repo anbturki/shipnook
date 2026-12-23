@@ -1,0 +1,24 @@
+# Puts Caddy in front, with a certificate for every name that shows something. See docs/domains.md.
+services:
+  caddy:
+    image: caddy:2-alpine@sha256:003a97808e781aa9f7e75cc2f43d34d461099031faf5e20faefb9f61126836f0
+    restart: unless-stopped
+    read_only: true
+    cap_drop: [ALL]
+    cap_add: [NET_BIND_SERVICE]
+    environment:
+      DEPLOY_API_HOST: ${DEPLOY_API_HOST:?the name of the API, such as deploy.example.com}
+    ports:
+      - "${CADDY_HTTP:-80}:80"
+      - "${CADDY_HTTPS:-443}:443"
+    volumes:
+      - ./examples/caddy/Caddyfile:/etc/caddy/Caddyfile:ro
+      - caddy-data:/data
+      - caddy-config:/config
+    depends_on:
+      server:
+        condition: service_healthy
+
+volumes:
+  caddy-data:
+  caddy-config:

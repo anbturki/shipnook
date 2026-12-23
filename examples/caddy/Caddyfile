@@ -1,0 +1,17 @@
+{
+	on_demand_tls {
+		ask http://server:3930/domain-check
+	}
+}
+
+{$DEPLOY_API_HOST} {
+	reverse_proxy server:3930
+}
+
+https:// {
+	tls {
+		on_demand
+	}
+	encode
+	reverse_proxy server:3931
+}

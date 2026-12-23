@@ -1,0 +1,12 @@
+{
+  "name": "shipnook-server",
+  "type": "module",
+  "private": true,
+  "license": "Apache-2.0",
+  "dependencies": {
+    "pino": "10.4.0",
+    "shipnook": "workspace:*",
+    "tar": "8.1.12",
+    "zod": "4.6.7"
+  }
+}

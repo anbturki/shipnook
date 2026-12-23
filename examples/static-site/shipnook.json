@@ -1,0 +1,5 @@
+{
+  "app": "hello",
+  "kind": "static",
+  "output": "public"
+}

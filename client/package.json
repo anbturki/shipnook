@@ -1,0 +1,32 @@
+{
+  "name": "shipnook",
+  "type": "module",
+  "license": "Apache-2.0",
+  "exports": {
+    ".": "./src/index.ts"
+  },
+  "bin": {
+    "shipnook": "./src/command.ts"
+  },
+  "engines": {
+    "node": ">=22"
+  },
+  "scripts": {
+    "release:build": "tsc -p tsconfig.build.json && node scripts/stage-release.ts",
+    "version:bump": "npm version --no-git-tag-version --no-workspaces-update --preid alpha"
+  },
+  "description": "Command and client for the shipnook server: deploy web apps to your own machine",
+  "repository": {
+    "type": "git",
+    "url": "git+https://github.com/anbturki/shipnook.git",
+    "directory": "client"
+  },
+  "homepage": "https://github.com/anbturki/shipnook#readme",
+  "bugs": {
+    "url": "https://github.com/anbturki/shipnook/issues"
+  },
+  "version": "0.1.0-alpha.1",
+  "dependencies": {
+    "tar": "8.1.12"
+  }
+}
