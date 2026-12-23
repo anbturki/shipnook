@@ -22,7 +22,7 @@ Settings are environment variables. With Compose, put them in `.env` next to `co
 
 | Variable | Default | Means |
 |---|---|---|
-| `DEPLOY_MAX_RUNNING` | 20 | Programs at one time, those in production included. At the limit, the preview unused for longest is stopped |
+| `DEPLOY_MAX_RUNNING` | 20 | Programs at one time, those in production included. At the limit, the preview unused for longest is stopped. When visitors hold all of them, a deploy or a program in production still takes the place of one; a visitor to one more preview is refused |
 | `DEPLOY_APP_CPUS`, `DEPLOY_APP_MEMORY_MB` | 1, 512 | For each program |
 | `DEPLOY_APP_TEMP_MB`, `DEPLOY_APP_PROCESSES` | 64, 256 | For each program. `/tmp` counts towards its memory |
 | `DEPLOY_IDLE_SECONDS` | 900 | A program that is not in production is stopped after this long without a visitor |

@@ -1,7 +1,15 @@
 import assert from "node:assert/strict";
+import type { Socket } from "node:net";
 import { test } from "node:test";
 import { setTimeout as sleep } from "node:timers/promises";
-import { client, deployed, docker, packed, visit } from "./stack.ts";
+import {
+  client,
+  deployed,
+  docker,
+  packed,
+  visit,
+  visitRequest,
+} from "./stack.ts";
 
 const APP = `require("http").createServer((_, response) => response.end("still here")).listen(process.env.PORT)`;
 
@@ -54,4 +62,48 @@ test("after a crash production answers again and nothing half made is left", asy
   assert.equal(builds, "");
   await client.deleteApp("kept");
   await client.deleteApp("pages");
+});
+
+const HOLDER = `require("http").createServer((_, response) => response.end("up")).on("upgrade", (_, socket) => {
+  socket.write("HTTP/1.1 101 Switching Protocols\\r\\nupgrade: echo\\r\\nconnection: Upgrade\\r\\n\\r\\n");
+}).listen(process.env.PORT)`;
+
+test("visitors who hold every preview open keep no deploy and no production out", async () => {
+  const config = { kind: "server", start: ["node", "app.js"] } as const;
+  const files = await packed({ "app.js": HOLDER });
+  const held: { id: string; isOpen: () => boolean; close: () => void }[] = [];
+  for (let made = 0; made < Number(process.env.DEPLOY_MAX_RUNNING); made += 1) {
+    const { deployment } = await deployed(`held-${made}`, config, files);
+    const headers = { connection: "Upgrade", upgrade: "echo" };
+    const socket = await new Promise<Socket>((resolve, reject) => {
+      visitRequest(deployment.url, { headers })
+        .on("upgrade", (_, opened) => resolve(opened))
+        .on("error", reject)
+        .end();
+    });
+    socket.on("error", () => socket.destroy());
+    held.push({
+      id: deployment.id,
+      isOpen: () => !socket.destroyed,
+      close: () => socket.destroy(),
+    });
+  }
+  assert.deepEqual(
+    held.filter(({ isOpen }) => !isOpen()),
+    [],
+  );
+
+  const { deployment } = await deployed("wanted", config, files, true);
+  assert.equal(deployment.status, "ready");
+  const { url } = await client.getApp("wanted");
+  assert.equal((await visit(url)).body, "up");
+  const [longest, ...others] = held;
+  assert.equal(longest?.isOpen(), false);
+  assert.ok(others.every(({ isOpen }) => isOpen()));
+  const refused = await visit((await client.getDeployment(longest.id)).url);
+  assert.equal(refused.status, 503);
+
+  for (const { close } of held) close();
+  for (const [made] of held.entries()) await client.deleteApp(`held-${made}`);
+  await client.deleteApp("wanted");
 });

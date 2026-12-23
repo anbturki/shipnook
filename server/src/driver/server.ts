@@ -111,7 +111,9 @@ export function createDriverServer(runtime: ContainerRuntime, logger: Logger) {
     (request, response) => {
       route(runtime, request, response).catch((error) => {
         if (!(error instanceof AppError)) {
-          logger.error({ err: error, method: request.method }, "call failed");
+          // The server hangs up on a build that is out of time or removed.
+          const level = response.destroyed ? "debug" : "error";
+          logger[level]({ err: error, method: request.method }, "call failed");
         }
         sendProblem(response, error);
       });

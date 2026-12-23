@@ -53,7 +53,7 @@ export function createWebServer(options: WebServerOptions) {
       return serveSite(sites, { id, notFound, headers }, request, response);
     }
     response.on("close", fleet.use(id));
-    await fleet.ensure(id);
+    await fleet.ensureForVisitor(id);
     await relay(gate, relayed, request, response);
   }
 
@@ -66,7 +66,7 @@ export function createWebServer(options: WebServerOptions) {
     if (config.kind === "static") throw new AppError("method_not_allowed");
     const target: RelayTarget = relayed;
     client.on("close", fleet.use(target.id));
-    await fleet.ensure(target.id);
+    await fleet.ensureForVisitor(target.id);
     await relayUpgrade(gate, target, request, client, head);
   }
 

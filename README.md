@@ -154,7 +154,8 @@ A build also has a limit on time and disk, and never sees the app's values. Depe
 
 - **A deployment's address is open to whoever has it.** It has 96 random bits, so nobody guesses it, but it is not a login. A certificate made for one name alone is listed in public certificate logs, and the name with it. Use a wildcard certificate if that matters.
 - **Give the base domain a domain of its own**, such as `example-apps.com`, not one below your main site. Scripts on a page can set cookies for the whole domain they are on. The server drops such cookies from programs' answers and cannot see those a script sets. See [docs/domains.md](docs/domains.md).
-- Changed values reach a program at its next start: `shipnook restart APP`. A restart has a short gap. A promotion or a rollback has none, because the program answers before visitors reach it.
+- Changed values reach a program at its next start: `shipnook restart APP`. A restart ends the program at once and has a short gap. A promotion or a rollback has no gap, because the program answers before visitors reach it.
+- A preview that is put to sleep has a few seconds to finish, but no network any more. Write to a database as you go, not at the end.
 - A program that ends is started again, after 1 second at first and up to 60 seconds when it keeps ending.
 - A rollback goes to an earlier deployment: of those that were in production, the one that was there last. It brings back the files and the settings of a deployment. Values belong to the app, so they stay as they are now.
 - The host's own public address counts as the internet. List it in `DEPLOY_DENIED_ADDRESSES` if services on it trust the host.
@@ -173,7 +174,7 @@ A build also has a limit on time and disk, and never sees the app's values. Depe
   ```
 
 - Both ports listen on `127.0.0.1` only. [docs/domains.md](docs/domains.md) shows how to put Caddy or your own proxy in front.
-- [Install gVisor](https://gvisor.dev/docs/user_guide/install/) on the host for code you do not trust. The tests were run by hand with plain containers only. gVisor is covered by nothing but the CI job on Ubuntu 24.04: see that it has passed for your version before you rely on it.
+- [Install gVisor](https://gvisor.dev/docs/user_guide/install/) on the host for code you do not trust. CI runs every test both with it and with plain containers, on Ubuntu 24.04: see that the gVisor job has passed for your version before you rely on it.
 - Close the one gap Docker leaves on some Linux hosts. If `sysctl net.ipv4.conf.all.rp_filter` says 0, the host may accept UDP packets that a container sends to it. This rule drops them; keep it across restarts:
 
   ```sh

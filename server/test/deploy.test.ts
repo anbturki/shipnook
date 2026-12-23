@@ -47,6 +47,7 @@ const actions = {
       .on("error", () => resolve("cut")).end();
   }),
   "/write": () => { try { fs.writeFileSync("/app/x", ""); return "written"; } catch (e) { return e.code; } },
+  "/mount": () => fs.readFileSync("/proc/self/mounts", "utf8").split("\\n").map((line) => line.split(" ")).find(([, place]) => place === "/app")[3].split(","),
   "/exit": () => { setTimeout(() => process.exit(3), 100); console.log("leaving now"); return "bye"; },
   "/": () => "version " + fs.readFileSync("version.txt", "utf8"),
 };
@@ -185,7 +186,9 @@ describe("the deploy server", { concurrency: 3 }, () => {
     const env = await json("/env");
     assert.equal(env.API_TOKEN, "s3cret");
     assert.equal(env.LABEL, undefined);
-    assert.equal(await json("/write"), "EROFS");
+    // Linux names the mount first and gVisor the folder's owner.
+    assert.match(await json("/write"), /^(EROFS|EACCES)$/);
+    assert.ok((await json("/mount")).includes("ro"));
     const seen = await json("/headers", { "x-forwarded-for": "203.0.113.9" });
     assert.match(seen["x-forwarded-for"], /^203\.0\.113\.9, /);
     assert.equal(seen.host, new URL(url).host);

@@ -39,6 +39,8 @@ const NO_RESOLVER = "127.0.0.11";
 /** Under memory pressure on the host these go before the host's own programs. */
 const OOM_SCORE = 500;
 const LOADER_MEMORY_MB = 256;
+/** Docker counts the threads of gVisor itself as well, and refuses to run a command when they do not fit. */
+const LOADER_PROCESSES = 256;
 const LOADER_SECONDS = 600;
 /** How long a build's container outlives the time a build may take: for its files on the way in and out. */
 const BUILD_MARGIN_SECONDS = 600;
@@ -236,7 +238,7 @@ export function loaderConfig(
       ...confinement(place.dockerRuntime, LOADER_MEMORY_MB, 1),
       NetworkMode: "none",
       AutoRemove: true,
-      PidsLimit: 32,
+      PidsLimit: LOADER_PROCESSES,
       Mounts: [filesMount(files, false)],
       LogConfig: { Type: "none" },
     },

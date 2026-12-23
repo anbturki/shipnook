@@ -136,7 +136,7 @@ export class Deployer {
 
   /** Clears what nobody waits for any more. */
   async sweep(): Promise<void> {
-    const { store, runtime } = this.#options;
+    const { store, runtime, fleet } = this.#options;
     for (const [id, failure] of [...this.#unwritten]) {
       this.#unwritten.delete(id);
       if (store.findDeployment(id) !== null) await this.#fail(id, failure);
@@ -153,7 +153,7 @@ export class Deployer {
       }
     }
     for (const id of await runtime.listFiles()) {
-      if (store.findDeployment(id) === null) await runtime.removeFiles(id);
+      if (store.findDeployment(id) === null) await fleet.forget(id);
     }
   }
 
@@ -213,7 +213,7 @@ export class Deployer {
   }
 
   async #fail(id: string, error: unknown): Promise<void> {
-    const { store, logs, runtime, sites, logger } = this.#options;
+    const { store, logs, fleet, sites, logger } = this.#options;
     const failure =
       error instanceof Failure
         ? error
@@ -231,7 +231,7 @@ export class Deployer {
       .catch((cause) => logger.warn({ err: cause, id }, "a log is not whole"));
     try {
       await sites.remove(id);
-      await runtime.removeFiles(id);
+      await fleet.forget(id);
     } catch (cause) {
       logger.warn({ err: cause, id }, "clean-up is late");
     }
@@ -257,7 +257,7 @@ export class Deployer {
     script: string,
     signal: AbortSignal,
   ): Promise<void> {
-    const { runtime, fleet, logs, limits, buildMs, defaultImage } =
+    const { runtime, fleet, logs, limits, buildMs, defaultImage, logger } =
       this.#options;
     const { id, config } = deployment;
     const run = (argv: string[], options: RunOptions) =>
@@ -304,6 +304,9 @@ export class Deployer {
       await this.#place(deployment, readArchive(bytesOf(frames), limits));
     } finally {
       await runtime.removeBuild(id);
+      await fleet
+        .publish()
+        .catch((error) => logger.warn({ err: error, id }, "the gate is late"));
     }
   }
 

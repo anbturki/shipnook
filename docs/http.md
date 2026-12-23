@@ -20,7 +20,7 @@ The API listens on port 3930. Every path under `/v1` needs `Authorization: Beare
 | `GET /v1/deployments/{id}` | Reads one |
 | `PUT /v1/deployments/{id}/files` | Takes its files, a gzipped tar as the raw body, and starts the work: 202 |
 | `GET /v1/deployments/{id}/build-log?from=0` | What the build printed, as text |
-| `GET /v1/deployments/{id}/logs?lines=200` | What the program printed last, as text |
+| `GET /v1/deployments/{id}/logs?lines=200` | What the program printed last, as text. For one that did not start, the build log has it |
 | `POST /v1/deployments/{id}/promote` | Puts it into production |
 | `DELETE /v1/deployments/{id}` | Removes one that is not in production, or stops one under way: 204 |
 
@@ -69,7 +69,7 @@ These need no key: `GET /healthz`, `GET /readyz`, and `GET /domain-check?domain=
 | `build_failed` | The build ended with another exit code than 0, or ran out of memory |
 | `build_timed_out` | It took longer than `DEPLOY_BUILD_SECONDS` |
 | `output_missing` | The folder in `output` is not there, or there are no files |
-| `output_too_large` | More than `DEPLOY_MAX_FILES_MB` or `DEPLOY_MAX_FILES` |
+| `output_too_large` | More than `DEPLOY_MAX_FILES_MB` or `DEPLOY_MAX_FILES`, or paths of over 200 characters on average for as many files as are allowed |
 | `did_not_start` | The program ended, or its health path did not answer in time. The build log holds what it printed |
 | `interrupted` | The server restarted meanwhile |
 | `server_error` | Something on the server's side; its log says what |

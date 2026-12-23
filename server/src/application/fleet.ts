@@ -24,6 +24,10 @@ interface Program {
   /** Set while it goes away: a start waits for the end of it. */
   stopping: Promise<void> | null;
   isUp: boolean;
+  /** From before its container is made until that is gone. */
+  hasSlot: boolean;
+  /** Whether its start may end a preview that has visitors. */
+  mayDisplace: boolean;
   upSince: number;
   /** When it last came up or went. A list read before that says nothing about it. */
   changedAt: number;
@@ -48,10 +52,18 @@ export interface FleetOptions {
   readonly logger: Logger;
 }
 
+/** Whether it comes up or goes, or did so after a list was read: that list says nothing about it. */
+const hasMovedSince = (program: Program, listedAt: number) =>
+  program.starting !== null ||
+  program.stopping !== null ||
+  program.changedAt >= listedAt;
+
 /** Keeps the programs in production running, and starts the others when somebody asks for them. */
 export class Fleet {
   readonly #options: FleetOptions;
   readonly #programs = new Map<string, Program>();
+  /** Apps that go away or are made anew, with how many steps do so: the gate no longer knows them. */
+  readonly #withdrawn = new Map<string, number>();
   #publishing: Promise<unknown> = Promise.resolve();
   #lastSyncAt = 0;
 
@@ -73,15 +85,26 @@ export class Fleet {
   }
 
   /** Resolves once the program answers. */
-  async ensure(id: string): Promise<void> {
+  ensure(id: string): Promise<void> {
+    return this.#ensure(id, true);
+  }
+
+  /** The same for a visitor, who takes no preview away from another visitor. */
+  ensureForVisitor(id: string): Promise<void> {
+    return this.#ensure(id, this.#options.store.isInProduction(id));
+  }
+
+  async #ensure(id: string, mayDisplace: boolean): Promise<void> {
     const program = this.#programOf(id);
     program.lastUsedAt = Date.now();
     if (program.isUp) return;
     if (program.starting === null && Date.now() < program.retryAt) {
       throw new AppError("app_not_answering");
     }
+    program.mayDisplace ||= mayDisplace;
     program.starting ??= this.#start(id, program).finally(() => {
       program.starting = null;
+      program.mayDisplace = false;
     });
     await program.starting;
   }
@@ -103,14 +126,21 @@ export class Fleet {
 
   /** Removes the program and its files. */
   async forget(id: string): Promise<void> {
-    const starting = this.#programs.get(id)?.starting ?? null;
-    this.#programs.delete(id);
-    await this.#options.runtime.removeFiles(id);
-    await this.publish().catch(() => undefined);
+    const program = this.#programs.get(id);
+    const starting = program?.starting ?? null;
+    // Its place is taken until its container is gone.
+    const removal = this.#removeFiles(id).finally(() =>
+      this.#programs.delete(id),
+    );
+    if (program !== undefined) {
+      program.isUp = false;
+      program.stopping = removal;
+    }
+    await removal;
     if (starting === null) return;
     // It sees that its container is gone, and may have made it a moment ago.
     await starting.catch(() => undefined);
-    await this.#options.runtime.removeFiles(id);
+    await this.#removeFiles(id);
   }
 
   /** Whether the driver and the gate answered lately. */
@@ -124,8 +154,12 @@ export class Fleet {
    */
   publish(): Promise<readonly ContainerRecord[]> {
     const turn = this.#publishing.then(async () => {
+      const withdrawn = new Set(this.#withdrawn.keys());
       const records = await this.#options.runtime.list();
-      const running = records.filter(({ isRunning }) => isRunning);
+      const running = records.filter(
+        ({ role, id, isRunning }) =>
+          isRunning && !(role === "app" && withdrawn.has(id)),
+      );
       await this.#options.gate.setContainers(running);
       return records;
     });
@@ -140,14 +174,15 @@ export class Fleet {
     this.#lastSyncAt = Date.now();
     const apps = records.filter(({ role }) => role === "app");
     for (const { id, isRunning } of apps) {
-      if (this.#programOf(id).changedAt < listedAt) {
-        await this.#check(id, isRunning);
-      }
+      await this.#check(id, isRunning, listedAt);
     }
     const seen = new Set(apps.map(({ id }) => id));
     for (const [id, program] of this.#programs) {
       const isGone = program.isUp && !seen.has(id);
-      if (isGone && program.changedAt < listedAt) this.#noteEnd(program);
+      if (isGone && program.changedAt < listedAt) {
+        this.#noteEnd(program);
+        program.hasSlot = false;
+      }
     }
     await this.#stopIdle();
     for (const { id, config } of this.#options.store.inProduction()) {
@@ -158,18 +193,24 @@ export class Fleet {
     }
   }
 
-  async #check(id: string, isRunning: boolean): Promise<void> {
+  async #check(
+    id: string,
+    isRunning: boolean,
+    listedAt: number,
+  ): Promise<void> {
     const { runtime, store, logger } = this.#options;
     const deployment = store.findDeployment(id);
-    if (deployment === null) return runtime.removeFiles(id);
+    if (deployment === null) return this.#removeFiles(id);
     const program = this.#programOf(id);
-    if (program.starting !== null || program.stopping !== null) return;
+    if (hasMovedSince(program, listedAt)) return;
     if (isRunning) {
       // One from before this server started.
       if (!program.isUp) this.#noteUp(program);
       return;
     }
-    program.lastOutput = await runtime.appLogs(id, LAST_LINES);
+    const output = await runtime.appLogs(id, LAST_LINES);
+    if (hasMovedSince(program, listedAt)) return;
+    program.lastOutput = output;
     this.#noteEnd(program);
     logger.warn({ id, app: deployment.app }, "a program ended by itself");
     await this.#stop(id, program);
@@ -182,6 +223,8 @@ export class Fleet {
       starting: null,
       stopping: null,
       isUp: false,
+      hasSlot: false,
+      mayDisplace: false,
       upSince: 0,
       changedAt: 0,
       uses: 0,
@@ -196,6 +239,7 @@ export class Fleet {
 
   #noteUp(program: Program): void {
     program.isUp = true;
+    program.hasSlot = true;
     program.upSince = Date.now();
     program.changedAt = Date.now();
     program.lastUsedAt = Date.now();
@@ -217,19 +261,21 @@ export class Fleet {
     const { app, config } = deployment;
     try {
       await program.stopping;
-      await this.#makeRoom(id);
-      await runtime.startApp({
+      await this.#takeSlot(program);
+      const spec = {
         id,
         image: config.image ?? defaultImage,
         command: config.start ?? [],
         env: values.of(app),
         services: config.services ?? [],
-      });
+      };
+      await this.#outOfReach(id, () => runtime.startApp(spec));
       await this.publish();
       await this.#answered(deployment);
       this.#noteUp(program);
     } catch (error) {
       if (error instanceof AppError && error.code === "too_many_running") {
+        program.hasSlot = false;
         throw error;
       }
       this.#noteEnd(program);
@@ -238,6 +284,7 @@ export class Fleet {
         .appLogs(id, LAST_LINES)
         .catch(() => "");
       await this.#takeAway(id).catch(() => undefined);
+      program.hasSlot = false;
       throw new AppError("app_not_answering", undefined, { cause: error });
     }
   }
@@ -298,14 +345,32 @@ export class Fleet {
     program.stopping ??= this.#takeAway(id).finally(() => {
       program.changedAt = Date.now();
       program.stopping = null;
+      program.hasSlot = false;
     });
     await program.stopping;
   }
 
-  /** The gate hears of it at once: the next program may get the same address. */
-  async #takeAway(id: string): Promise<void> {
-    await this.#options.runtime.stopApp(id);
-    await this.publish();
+  #takeAway(id: string): Promise<void> {
+    return this.#outOfReach(id, () => this.#options.runtime.stopApp(id));
+  }
+
+  #removeFiles(id: string): Promise<void> {
+    return this.#outOfReach(id, () => this.#options.runtime.removeFiles(id));
+  }
+
+  /** The gate forgets a container before it goes, because the next one may get its address. */
+  async #outOfReach<T>(id: string, work: () => Promise<T>): Promise<T> {
+    this.#withdrawn.set(id, (this.#withdrawn.get(id) ?? 0) + 1);
+    try {
+      await this.publish().catch((error) =>
+        this.#options.logger.warn({ err: error, id }, "the gate is late"),
+      );
+      return await work();
+    } finally {
+      const left = (this.#withdrawn.get(id) ?? 1) - 1;
+      if (left > 0) this.#withdrawn.set(id, left);
+      else this.#withdrawn.delete(id);
+    }
   }
 
   async #stopIdle(): Promise<void> {
@@ -316,17 +381,41 @@ export class Fleet {
     }
   }
 
-  /** Stops the preview nobody has used for longest when the host runs as many programs as it may. */
-  async #makeRoom(id: string): Promise<void> {
-    const others = [...this.#programs].filter(
-      ([other, { isUp, starting }]) =>
-        other !== id && (isUp || starting !== null),
-    );
-    if (others.length < this.#options.maxRunning) return;
-    const [longest] = others
-      .filter(([other, program]) => this.#canStop(other, program))
-      .sort(([, one], [, other]) => one.lastUsedAt - other.lastUsedAt);
-    if (longest === undefined) throw new AppError("too_many_running");
-    await this.#stop(...longest);
+  /**
+   * Takes one of the places the host has. When all are taken, the preview
+   * nobody has used for longest gives up its own. Visitors can hold every
+   * preview open, so one of those goes too when a deploy or production needs it.
+   */
+  async #takeSlot(program: Program): Promise<void> {
+    const { store, maxRunning } = this.#options;
+    while (!program.hasSlot) {
+      const others = [...this.#programs].filter(([, { hasSlot }]) => hasSlot);
+      if (others.length < maxRunning) {
+        program.hasSlot = true;
+        return;
+      }
+      const leaving = others.find(([, { stopping }]) => stopping !== null);
+      if (leaving !== undefined) {
+        await leaving[1].stopping?.catch(() => undefined);
+        continue;
+      }
+      const previews = others
+        .filter(([other]) => !store.isInProduction(other))
+        .sort(([, one], [, other]) => one.lastUsedAt - other.lastUsedAt);
+      const up = previews.filter(([, { isUp }]) => isUp);
+      const idle = up.find(([, { uses }]) => uses === 0);
+      const longest = idle ?? (program.mayDisplace ? up[0] : undefined);
+      if (longest !== undefined) {
+        // Taken before the wait: its visitor may be back first, and would take it again.
+        program.hasSlot = others.length === maxRunning;
+        await this.#stop(...longest);
+        continue;
+      }
+      const coming = previews.find(([, { starting }]) => starting !== null);
+      if (!program.mayDisplace || coming === undefined) {
+        throw new AppError("too_many_running");
+      }
+      await coming[1].starting?.catch(() => undefined);
+    }
   }
 }
