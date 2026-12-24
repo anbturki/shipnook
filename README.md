@@ -133,13 +133,13 @@ What is sent: with a build, the files git tracks and the new ones it does not ig
 | `gvisor` (default) | A second kernel, written in Go, that runs as an unprivileged program | Code you do not trust fully |
 | `container` | The host's kernel, behind namespaces, no capabilities and Docker's seccomp filter. A kernel bug is a way out | Your own code |
 
-The server says at start, and at `GET /v1/info`, which one it runs with. It never falls back to the second by itself. gVisor is not a virtual machine: for code that may be written to attack you, use a host of its own.
+The server says at start, and at `GET /v1/info`, which one it runs with. It never falls back to the second by itself. When you change it, no program keeps the old one: those in production start again and are away for about 10 seconds or more, a preview starts at its next visit, and a build or a start under way fails. If Docker has no gVisor, the `driver` does not start and says why in its log, and programs that run stay as they are until it does. gVisor is not a virtual machine: for code that may be written to attack you, use a host of its own.
 
 Under both, each build and each program:
 
 - runs as an unprivileged user with no capabilities, on a read-only system, with a limit on CPU, memory and processes
 - has a private network with nothing on it but the gate, and no route to the host or to another app
-- reaches public addresses through the gate, and never private, loopback, link-local or cloud metadata ones
+- reaches public addresses through the gate, on ports 80 and 443 only, and never private, loopback, link-local or cloud metadata ones. The one exception is a program that asks for [a service you offer](docs/configuration.md#private-services)
 - never holds the API key, the encryption key or the Docker socket
 
 A build also has a limit on time and disk, and never sees the app's values. Dependencies run code when they are installed and when your program starts: a program does get its app's values, so a bad dependency in it can read them.

@@ -49,7 +49,7 @@ Keep a name for as long as a deployment uses it.
 
 ## Private services
 
-A program reaches public addresses only. `DEPLOY_SERVICES` opens single private services, such as a database, to the programs that ask for them:
+A program reaches public addresses only, on ports 80 and 443. `DEPLOY_SERVICES` opens single private services, such as a database, to the programs that ask for them:
 
 ```sh
 DEPLOY_SERVICES=host.docker.internal:5432,redis.internal:6379
@@ -69,7 +69,7 @@ Give each app a user of its own in the database: anyone who can deploy can ask f
 
 | Variable | Default | Means |
 |---|---|---|
-| `DEPLOY_ISOLATION` | `gvisor` | `gvisor` or `container`. See [the README](../README.md#what-keeps-apps-apart) |
+| `DEPLOY_ISOLATION` | `gvisor` | `gvisor` or `container`. A change ends every program, and starts those in production again. See [the README](../README.md#what-keeps-apps-apart) |
 | `DEPLOY_GVISOR_RUNTIME` | `runsc` | The name gVisor has in Docker |
 | `DEPLOY_NETWORK_POOL` | `10.214.0.0/16` | A private range, /16 to /24, that nothing else on the host uses. Each build and program takes 8 addresses |
 | `DEPLOY_DENIED_ADDRESSES` | none | Public ranges no build or program may reach, such as `203.0.113.7/32` |

@@ -1,7 +1,10 @@
 import assert from "node:assert/strict";
+import { execFile } from "node:child_process";
 import type { Socket } from "node:net";
 import { test } from "node:test";
 import { setTimeout as sleep } from "node:timers/promises";
+import { promisify } from "node:util";
+import type { Isolation } from "shipnook";
 import {
   client,
   deployed,
@@ -106,4 +109,48 @@ test("visitors who hold every preview open keep no deploy and no production out"
   for (const { close } of held) close();
   for (const [made] of held.entries()) await client.deleteApp(`held-${made}`);
   await client.deleteApp("wanted");
+});
+
+const KERNEL = `require("http").createServer((_, response) => response.end(require("os").release())).listen(process.env.PORT)`;
+
+/** As an operator does it: a changed setting makes the driver anew, and nothing else. */
+async function switchTo(DEPLOY_ISOLATION: Isolation) {
+  const up = ["compose", "up", "--detach", "--wait", "--no-build", "driver"];
+  await promisify(execFile)("docker", up, {
+    env: { ...process.env, DEPLOY_ISOLATION },
+  });
+}
+
+test("a switch to gVisor leaves no program in a plain container", {
+  skip: process.env.DEPLOY_ISOLATION !== "gvisor",
+}, async () => {
+  await switchTo("container");
+  const { deployment } = await deployed(
+    "moved",
+    { kind: "server", start: ["node", "app.js"] },
+    await packed({ "app.js": KERNEL }),
+    true,
+  );
+  const name = `shipnook-test-app-${deployment.id}`;
+  const runtimeAndId = () =>
+    docker("inspect", "--format", "{{.HostConfig.Runtime}} {{.Id}}", name);
+  const { url } = await client.getApp("moved");
+  assert.doesNotMatch((await visit(url)).body, /gvisor/i);
+  const plain = await runtimeAndId();
+  assert.match(plain, /^runc /);
+  await docker("restart", "shipnook-test-driver-1");
+  await switchTo("container");
+  assert.equal(await runtimeAndId(), plain);
+
+  await switchTo("gvisor");
+  assert.equal((await client.info()).isolation, "gvisor");
+  assert.notEqual(await runtimeAndId().catch(() => "gone"), plain);
+  let body = "";
+  for (let tries = 0; !/gvisor/i.test(body) && tries < 60; tries += 1) {
+    await sleep(500);
+    body = (await visit(url).catch(() => ({ body: "" }))).body;
+  }
+  assert.match(body, /gvisor/i);
+  assert.match(await runtimeAndId(), /^runsc /);
+  await client.deleteApp("moved");
 });

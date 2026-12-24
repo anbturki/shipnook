@@ -26,6 +26,9 @@ async function serve(): Promise<void> {
     );
   }
 
+  // Before the first call is taken, so nobody is told of an isolation that some do not have.
+  await runtime.removeOtherRuntimes();
+
   let isTidying = false;
   const tidy = async () => {
     if (isTidying) return;

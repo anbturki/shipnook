@@ -371,6 +371,31 @@ export class DockerRuntime implements ContainerRuntime {
     }
   }
 
+  /** Removes what was made with another isolation than the one chosen now. The server starts its programs again. */
+  async removeOtherRuntimes(): Promise<void> {
+    const dockerRuntime = this.#dockerRuntime;
+    for (const { Id, Labels } of await this.#containers()) {
+      const made = await this.#engine
+        .read<{ HostConfig: { Runtime: string } }>(`/containers/${Id}/json`)
+        .catch((error) => {
+          if (hasStatus(error, HTTP_STATUS.notFound)) return null;
+          throw error;
+        });
+      const before = made?.HostConfig.Runtime ?? dockerRuntime;
+      if (before === dockerRuntime) continue;
+      const name = this.#nameOf(
+        Labels[LABEL.role] ?? "",
+        Labels[LABEL.id] ?? "",
+      );
+      this.#options.logger.warn(
+        { name, before, dockerRuntime },
+        "removing a container made with another isolation",
+      );
+      await this.#removeContainer(Id);
+      await this.#clear(name);
+    }
+  }
+
   /** Every container, network and file of this install. */
   async removeAll(): Promise<number> {
     const names = [

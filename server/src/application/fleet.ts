@@ -269,7 +269,11 @@ export class Fleet {
         env: values.of(app),
         services: config.services ?? [],
       };
-      await this.#outOfReach(id, () => runtime.startApp(spec));
+      await this.#withdraw(id, async () => {
+        // It can get the address of one that just went, so the gate has to have heard.
+        await this.publish();
+        await runtime.startApp(spec);
+      });
       await this.publish();
       await this.#answered(deployment);
       this.#noteUp(program);
@@ -359,13 +363,20 @@ export class Fleet {
   }
 
   /** The gate forgets a container before it goes, because the next one may get its address. */
-  async #outOfReach<T>(id: string, work: () => Promise<T>): Promise<T> {
-    this.#withdrawn.set(id, (this.#withdrawn.get(id) ?? 0) + 1);
-    try {
+  #outOfReach(id: string, work: () => Promise<void>): Promise<void> {
+    return this.#withdraw(id, async () => {
       await this.publish().catch((error) =>
         this.#options.logger.warn({ err: error, id }, "the gate is late"),
       );
-      return await work();
+      await work();
+    });
+  }
+
+  /** Leaves an app out of what the gate is told, for as long as the work takes. */
+  async #withdraw(id: string, work: () => Promise<void>): Promise<void> {
+    this.#withdrawn.set(id, (this.#withdrawn.get(id) ?? 0) + 1);
+    try {
+      await work();
     } finally {
       const left = (this.#withdrawn.get(id) ?? 1) - 1;
       if (left > 0) this.#withdrawn.set(id, left);
