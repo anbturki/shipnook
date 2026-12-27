@@ -43,6 +43,9 @@ jobs:
 
       - run: bun run typecheck
 
+      - run: bun run release:build
+        working-directory: client
+
       # https://gvisor.dev/docs/user_guide/install/
       - name: Install gVisor
         if: matrix.isolation == 'gvisor'

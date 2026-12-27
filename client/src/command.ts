@@ -5,6 +5,9 @@ import { parseArgs } from "node:util";
 import { ShipnookError } from "./api-error.ts";
 import { createDeployClient } from "./client.ts";
 import { CONFIG_FILE, filesToSend, pack, readProject } from "./project.ts";
+import { start, stop, uninstall } from "./setup/lifecycle.ts";
+import { setup } from "./setup/setup.ts";
+import { UsageError } from "./setup/usage-error.ts";
 import type { App, Page } from "./types.ts";
 
 const URL_VARIABLE = "DEPLOY_URL";
@@ -15,6 +18,12 @@ const PAGE = 100;
 const DEPLOYMENT_ID = /^d[0-9a-f]{24}$/;
 
 const USAGE = `Usage:
+  shipnook setup [FOLDER]           Installs the server with Docker. --help lists the settings.
+  shipnook start [FOLDER]           Starts that server again, or takes a change in its .env.
+  shipnook stop [FOLDER]            Stops that server and keeps its data and the folder.
+  shipnook uninstall [FOLDER] [--yes]
+      Removes that server with its data and the folder. --yes asks nothing.
+
   shipnook deploy [FOLDER] [--production]
       Sends the folder and builds it, as its ${CONFIG_FILE} says.
 
@@ -30,10 +39,8 @@ const USAGE = `Usage:
   shipnook domain add|remove APP HOST
   shipnook delete APP|ID            An app with all it has, or one deployment.
 
-All read ${URL_VARIABLE} and ${KEY_VARIABLE} from the environment.
+All but the first four read ${URL_VARIABLE} and ${KEY_VARIABLE} from the environment.
 `;
-
-class UsageError extends Error {}
 
 // biome-ignore lint/suspicious/noControlCharactersInRegex: these are what a terminal would obey
 const CONTROL = /[\u0000-\u0008\u000b-\u001f\u007f-\u009f]/g;
@@ -218,19 +225,29 @@ async function remove(args: string[]): Promise<void> {
   return client.deleteApp(name);
 }
 
-const COMMANDS: ReadonlyMap<string, (args: string[]) => Promise<void>> =
-  new Map([
-    ["deploy", deploy],
-    ["list", list],
-    ["promote", promote],
-    ["rollback", rollBack],
-    ["restart", restart],
-    ["logs", logs],
-    ["set", set],
-    ["unset", unset],
-    ["domain", domain],
-    ["delete", remove],
-  ]);
+type Command = (args: string[]) => Promise<void>;
+
+/** These run on the server's own machine, and explain their arguments themselves. */
+const SERVER_COMMANDS: ReadonlyMap<string, Command> = new Map([
+  ["setup", setup],
+  ["start", start],
+  ["stop", stop],
+  ["uninstall", uninstall],
+]);
+
+const COMMANDS: ReadonlyMap<string, Command> = new Map([
+  ...SERVER_COMMANDS,
+  ["deploy", deploy],
+  ["list", list],
+  ["promote", promote],
+  ["rollback", rollBack],
+  ["restart", restart],
+  ["logs", logs],
+  ["set", set],
+  ["unset", unset],
+  ["domain", domain],
+  ["delete", remove],
+]);
 
 async function main([command = "", ...args]: string[]): Promise<number> {
   if (command === "--help" || command === "-h") {
@@ -261,6 +278,7 @@ function messageOf(error: unknown): string {
 process.exitCode = await main(process.argv.slice(2)).catch((error: unknown) => {
   say(messageOf(error));
   if (!isUsageProblem(error)) return EXIT.failed;
+  if (SERVER_COMMANDS.has(process.argv[2] ?? "")) return EXIT.usage;
   say(`\n${USAGE}`);
   return EXIT.usage;
 });

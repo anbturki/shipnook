@@ -22,11 +22,14 @@ In `.env`:
 ```sh
 DEPLOY_BASE_URL=https://example-apps.com
 DEPLOY_API_HOST=deploy.example.com
+COMPOSE_FILE=compose.yaml:examples/caddy/compose.https.yaml
 ```
 
 ```sh
-docker compose -f compose.yaml -f examples/caddy/compose.https.yaml up -d --wait
+npx shipnook@next start shipnook
 ```
+
+In a clone, that is `docker compose up -d --wait`.
 
 Caddy gets a certificate for a name when its first visitor comes, after it asked the server whether the name shows anything. Two things follow from one certificate for each name:
 

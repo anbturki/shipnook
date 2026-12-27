@@ -41,3 +41,9 @@ DEPLOY_ISOLATION="${wanted:-$DEPLOY_ISOLATION}"
 docker compose logs driver | grep -F "\"isolation\":\"$DEPLOY_ISOLATION\""
 node --test server/test/deploy.test.ts
 node --test server/test/restart.test.ts
+# An install runs the published image of its version. CI has the one built here stand in for it.
+if [ -n "${CI:-}" ]; then
+  version="$(node -p 'require("./client/package.json").version')"
+  docker tag shipnook:local "ghcr.io/anbturki/shipnook:$version"
+  node --test server/test/setup.test.ts
+fi
