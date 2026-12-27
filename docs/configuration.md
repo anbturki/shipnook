@@ -1,6 +1,6 @@
 # Configuration
 
-Settings are environment variables. With Compose, put them in `.env` next to `compose.yaml` and run `docker compose up -d`. An empty variable counts as one that is not set. The server does not start with a value it cannot use, and says which one.
+Settings are environment variables. With Compose, put them in `.env` next to `compose.yaml`, in the folder that `npx shipnook@next setup` made, and run `npx shipnook@next start` with that folder, or `docker compose up -d` in a clone. An empty variable counts as one that is not set. The server does not start with a value it cannot use, and says which one.
 
 ## Keys
 

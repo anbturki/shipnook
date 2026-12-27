@@ -48,8 +48,9 @@ jobs:
             echo "prerelease=$prerelease"
           } >> "$GITHUB_OUTPUT"
 
+  # The setup command downloads the image of its own version.
   npm:
-    needs: [ci, version]
+    needs: [version, image]
     runs-on: ubuntu-24.04
     timeout-minutes: 20
     environment: release

@@ -2,13 +2,17 @@
 
 The command and the TypeScript client for [shipnook](https://github.com/anbturki/shipnook), a self-hosted server that deploys web apps to your own Docker host.
 
-```sh
-npm install --global shipnook@next
-```
+Install the server with Docker. It asks for what it needs, and ends with the address and where the key is:
 
 ```sh
-export DEPLOY_URL=http://127.0.0.1:3930
-export DEPLOY_API_KEY=... # runs code on the server: keep it secret
+npx shipnook@next setup
+```
+
+`npx shipnook@next start`, `npx shipnook@next stop` and `npx shipnook@next uninstall` take the folder it made. Then deploy to it:
+
+```sh
+npm install --global shipnook@next
+. ./shipnook/.env && export DEPLOY_URL DEPLOY_API_KEY # the key runs code on the server: keep it secret
 shipnook deploy my-site --production
 ```
 

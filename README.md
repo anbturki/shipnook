@@ -17,19 +17,15 @@ A self-hosted server that deploys web apps to your own Docker host. One command 
 
 ## Quickstart
 
-You need Docker Engine 28 or later with Compose, and Node.js 22 or later for the command. From this folder:
-
-Generate your keys. The script also looks for [gVisor](https://gvisor.dev). If your Docker has none, it says so and picks plain containers, which is enough for apps you trust.
+You need Docker Engine 28 or later with Compose, and Node.js 22 or later for the command.
 
 ```bash
-sh scripts/setup.sh
+npx shipnook@next setup
 ```
 
-Start the server.
+It asks for a folder, a port and the address apps get names below, and Enter takes the default of each. If your Docker has [gVisor](https://gvisor.dev) it uses that. If not, it says so and takes plain containers, which are enough for apps you trust. Then it downloads the image, starts the server, waits until it is healthy, and shows the address and where the key is.
 
-```bash
-docker compose up -d --build --wait
-```
+It writes nothing until the last answer, and never into a folder that has files. The keys it makes are in `.env` in that folder, which only you can read and git ignores. With `--yes` it asks nothing and takes the defaults. `npx shipnook@next setup --help` lists a flag for each answer, which can also be in a file.
 
 Install the command, and load the key into your terminal.
 
@@ -38,13 +34,29 @@ npm install --global shipnook@next
 ```
 
 ```bash
-. ./.env && export DEPLOY_API_KEY DEPLOY_URL=http://127.0.0.1:3930
+. ./shipnook/.env && export DEPLOY_API_KEY DEPLOY_URL
 ```
 
-Deploy the static site in `examples/static-site`, and open the address it prints. Chrome, Edge and Firefox find names below `localhost` by themselves.
+Make a small static site.
 
 ```bash
-shipnook deploy examples/static-site --production
+mkdir -p my-site && echo '<h1>Hello from my own server</h1>' > my-site/index.html
+```
+
+```bash
+echo '{ "app": "hello", "kind": "static" }' > my-site/shipnook.json
+```
+
+Deploy it, and open the address it prints. Chrome, Edge and Firefox find names below `localhost` by themselves.
+
+```bash
+shipnook deploy my-site --production
+```
+
+For a program, get the [examples](examples) of this repository.
+
+```bash
+git clone --depth 1 https://github.com/anbturki/shipnook.git shipnook-source && cd shipnook-source
 ```
 
 Give the next app a value before its first start. Values are sealed on disk and never shown again.
@@ -73,18 +85,16 @@ shipnook list greeter
 shipnook rollback greeter
 ```
 
-This removes everything. The second line takes away the programs and their files, which Compose does not know about.
+Back in the folder where you ran the setup, this stops the server and its programs and keeps all data. `npx shipnook@next start shipnook` starts them again, and takes a change in `.env`.
 
 ```bash
-docker compose stop server
+npx shipnook@next stop shipnook
 ```
 
-```bash
-docker compose exec driver node server/src/driver/main.ts remove-all
-```
+This removes everything it made, with all apps. It asks first; `--yes` does not.
 
 ```bash
-docker compose down -v
+npx shipnook@next uninstall shipnook
 ```
 
 ## Describe an app
@@ -164,15 +174,7 @@ A build also has a limit on time and disk, and never sees the app's values. Depe
 
 ## Running it
 
-- `compose.yaml` builds the server from this folder. To run the published image instead, for amd64 or arm64:
-
-  ```sh
-  VERSION=$(sed -n 's/.*"version": "\(.*\)".*/\1/p' client/package.json)
-  echo "DEPLOY_SERVER_IMAGE=ghcr.io/anbturki/shipnook:$VERSION" >> .env
-  docker compose pull
-  docker compose up -d --no-build --wait
-  ```
-
+- The setup runs the published image, for amd64 and arm64. `DEPLOY_SERVER_IMAGE` in `.env` names its version. Without that line, `compose.yaml` in this repository builds the server from source.
 - Both ports listen on `127.0.0.1` only. [docs/domains.md](docs/domains.md) shows how to put Caddy or your own proxy in front.
 - [Install gVisor](https://gvisor.dev/docs/user_guide/install/) on the host for code you do not trust. CI runs every test both with it and with plain containers, on Ubuntu 24.04: see that the gVisor job has passed for your version before you rely on it.
 - Close the one gap Docker leaves on some Linux hosts. If `sysctl net.ipv4.conf.all.rp_filter` says 0, the host may accept UDP packets that a container sends to it. This rule drops them; keep it across restarts:
@@ -227,6 +229,30 @@ bun install
 
 ```bash
 bun run lint && bun run typecheck
+```
+
+Run the server from this folder, built from the source. The script writes the keys to `.env`:
+
+```bash
+sh scripts/setup.sh
+```
+
+```bash
+docker compose up -d --build --wait
+```
+
+Remove it again. The second line takes away the programs and their files, which Compose does not know about.
+
+```bash
+docker compose stop server
+```
+
+```bash
+docker compose exec driver node server/src/driver/main.ts remove-all
+```
+
+```bash
+docker compose down -v
 ```
 
 This starts its own containers on ports 3936 and 3937, runs the end-to-end tests and removes them:
